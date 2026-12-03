@@ -12,11 +12,16 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends libzstd1 \
  && rm -rf /var/lib/apt/lists/*
 
-# Install as root, with no pip cache left in the image.
+# Install as root, with no pip cache left in the image. Build-only packaging
+# tools from the base image are removed so the runtime image has no stale
+# setuptools/wheel metadata for Trivy to report.
 COPY secure/requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
+RUN pip install --no-cache-dir --upgrade pip \
  && pip install --no-cache-dir -r /app/requirements.txt \
- && (pip uninstall -y setuptools wheel jaraco.context || true)
+ && SITE="$(python -c 'import site; print(site.getsitepackages()[0])')" \
+ && rm -rf "$SITE"/setuptools "$SITE"/setuptools-*.dist-info \
+           "$SITE"/pkg_resources "$SITE"/wheel "$SITE"/wheel-*.dist-info \
+           "$SITE"/jaraco "$SITE"/jaraco.*-*.dist-info
 
 COPY secure/app.py /app/app.py
 
