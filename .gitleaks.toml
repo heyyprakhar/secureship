@@ -1,0 +1,14 @@
+title = "SecureShip Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+# Every credential-looking string in this repository is an obvious teaching
+# placeholder (for example "supersecret123"). Allowlist those exact values so
+# the hook still catches any real secret a contributor might add.
+[allowlist]
+description = "Allow obviously fake demo secrets only"
+regexes = [
+  '''supersecret123''',
+  '''fake-test-secret-at-least-32-chars''',
+]

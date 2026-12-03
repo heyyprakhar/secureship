@@ -1,0 +1,16 @@
+# Run: pre-commit install && pre-commit run --all-files
+# Gitleaks reads .gitleaks.toml, which allowlists only the fake demo secrets.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+        args: ["--config", ".gitleaks.toml"]
+
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.9.4
+    hooks:
+      - id: bandit
+        # The vulnerable app is intentionally insecure; only gate /secure.
+        files: ^secure/.*\.py$
+        args: ["-r", "-ll"]

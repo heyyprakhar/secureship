@@ -370,4 +370,5 @@ def create_app(database=None, upload_folder=None, jwt_secret=None, allowed_hosts
 
 
 if __name__ == "__main__":
-    create_app().run(host="0.0.0.0", port=5001)
+    # Default to loopback for local use; the container sets HOST=0.0.0.0.
+    create_app().run(host=os.environ.get("HOST", "127.0.0.1"), port=5001)
