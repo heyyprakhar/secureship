@@ -1,0 +1,242 @@
+name: Security
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+  security-events: write
+
+# All actions are pinned to released tags; all CLI tools are pinned too.
+env:
+  PYTHON_VERSION: "3.11"
+  SEMGREP_VERSION: "1.188.0"
+  BANDIT_VERSION: "1.9.4"
+  PIP_AUDIT_VERSION: "2.10.1"
+  CHECKOV_VERSION: "3.4.14"
+  GITLEAKS_VERSION: "8.30.1"
+  TRIVY_VERSION: "v0.77.0"
+  SYFT_VERSION: "v1.57.2"
+
+jobs:
+  tests:
+    name: Exploit tests (12 Vulnerabilities)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r secure/requirements.txt
+      - run: pytest -q
+
+  semgrep:
+    name: Semgrep (secure gates, vulnerable evidence)
+    runs-on: ubuntu-latest
+    env:
+      SEMGREP_SEND_METRICS: "off"
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install semgrep==${{ env.SEMGREP_VERSION }}
+      # /secure: ERROR-severity findings fail the build.
+      - name: Semgrep secure
+        run: semgrep scan --config p/ci --severity ERROR --error --json --output semgrep-secure.json secure
+      # /vulnerable: evidence only, never fails the build.
+      - name: Semgrep vulnerable (before)
+        continue-on-error: true
+        run: semgrep scan --config p/ci --json --output semgrep-vulnerable.json vulnerable
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: semgrep-reports
+          path: semgrep-*.json
+          if-no-files-found: warn
+
+  bandit:
+    name: Bandit (secure gates, vulnerable evidence)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install bandit==${{ env.BANDIT_VERSION }}
+      # -ll reports Medium and High; /secure must have none.
+      - name: Bandit secure
+        run: bandit -r secure -ll -f json -o bandit-secure.json
+      - name: Bandit vulnerable (before)
+        continue-on-error: true
+        run: bandit -r vulnerable -ll -f json -o bandit-vulnerable.json
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bandit-reports
+          path: bandit-*.json
+          if-no-files-found: warn
+
+  pip-audit:
+    name: pip-audit (secure gates, vulnerable evidence)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install pip-audit==${{ env.PIP_AUDIT_VERSION }}
+      # Strict gate: /secure must have zero known vulnerable dependencies.
+      - name: pip-audit secure
+        run: pip-audit -r secure/requirements.txt -f json -o pip-audit-secure.json --progress-spinner off
+      - name: pip-audit vulnerable (before)
+        continue-on-error: true
+        run: pip-audit -r vulnerable/requirements.txt -f json -o pip-audit-vulnerable.json --progress-spinner off
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: pip-audit-reports
+          path: pip-audit-*.json
+          if-no-files-found: warn
+
+  gitleaks:
+    name: Gitleaks (secure gates, vulnerable evidence)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install pinned Gitleaks with checksum verification
+        run: |
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep " gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz$" "gitleaks_${GITLEAKS_VERSION}_checksums.txt" | sha256sum -c -
+          tar -xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks
+      - name: Gitleaks secure
+        run: ./gitleaks detect --config .gitleaks.toml --source secure --no-git --report-format json --report-path gitleaks-secure.json
+      - name: Gitleaks vulnerable (before)
+        continue-on-error: true
+        run: ./gitleaks detect --config .gitleaks.toml --source vulnerable --no-git --report-format json --report-path gitleaks-vulnerable.json
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: gitleaks-reports
+          path: gitleaks-*.json
+          if-no-files-found: warn
+
+  trivy:
+    name: Trivy image + filesystem scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build secure image
+        run: docker build -f secure/Dockerfile -t secureship-secure:ci .
+      # /secure image: CRITICAL and HIGH fail the build.
+      - name: Trivy secure image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: secureship-secure:ci
+          version: ${{ env.TRIVY_VERSION }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: json
+          output: trivy-secure.json
+      # /vulnerable source tree: evidence only.
+      - name: Trivy vulnerable filesystem (before)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: vulnerable
+          version: ${{ env.TRIVY_VERSION }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+          format: json
+          output: trivy-vulnerable.json
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: trivy-reports
+          path: trivy-*.json
+          if-no-files-found: warn
+
+  checkov:
+    name: Checkov (Terraform + Dockerfile)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install checkov==${{ env.CHECKOV_VERSION }}
+      - name: Checkov Terraform
+        run: checkov -d terraform --framework terraform --output json --output-file checkov-terraform.json
+      - name: Checkov secure Dockerfile
+        run: checkov -f secure/Dockerfile --framework dockerfile --output json --output-file checkov-dockerfile.json
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: checkov-reports
+          path: checkov-*.json
+          if-no-files-found: warn
+
+  zap-baseline:
+    name: OWASP ZAP baseline against /secure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -r secure/requirements.txt
+      - name: Start secure app
+        run: |
+          cd secure
+          HOST=0.0.0.0 JWT_SECRET='ci-only-fake-secret-at-least-32-chars' python app.py > ../secure-app.log 2>&1 &
+          cd ..
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5001/health; then exit 0; fi
+            sleep 1
+          done
+          cat secure-app.log
+          exit 1
+      - name: ZAP baseline scan
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: "http://127.0.0.1:5001"
+          docker_name: "ghcr.io/zaproxy/zaproxy:stable"
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: zap_scan_baseline
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: zap-reports
+          path: |
+            report_json.json
+            report_md.md
+            report_html.html
+            secure-app.log
+          if-no-files-found: warn
+
+  sbom:
+    name: Syft SBOM for /secure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Generate and upload SBOM artifact
+        uses: anchore/sbom-action@v0.24.4
+        with:
+          path: secure
+          format: spdx-json
+          output-file: secure-sbom.spdx.json
+          artifact-name: secure-sbom
+          syft-version: ${{ env.SYFT_VERSION }}
+          upload-artifact: true
+          upload-release-assets: false
+          github-token: ${{ secrets.GITHUB_TOKEN }}
