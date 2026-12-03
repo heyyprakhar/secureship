@@ -1,0 +1,5 @@
+# Intentionally pinned to old versions for the "before" scan. Do NOT deploy.
+Flask==1.0.2  # VULN-12 | CWE-1104 | OWASP A06:2021 | Intentionally outdated dependency versions
+PyJWT==1.7.1
+requests==2.20.0
+Werkzeug==0.16.0
