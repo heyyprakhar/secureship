@@ -118,12 +118,40 @@ Local runs (raw JSON in `docs/scan-output/`, full detail in
 | pip-audit unique advisory IDs | 40 | 0 |
 | Gitleaks findings (fake values allowlisted) | 0 | 0 |
 
-CI-only checks — Trivy image scan, Checkov, OWASP ZAP baseline, Syft SBOM and
-all GitHub Actions jobs — are **pending CI run** in this workspace. The Docker
-daemon is unavailable locally, so image builds are intentionally left to CI.
-Paste the CI counts into `docs/vulnerability-report.md` after the first run.
+CI run [47099676853](https://github.com/heyyprakhar/secureship/actions/runs/47099676853)
+on commit `1736ad3` passed all 9 jobs. CI-only checks:
+
+| Check | Result |
+| --- | --- |
+| Trivy image, `/secure` (HIGH/CRITICAL) | 0 |
+| Trivy filesystem, `/vulnerable` (HIGH/CRITICAL) | 9 (1 critical, 8 high) |
+| Checkov Terraform | 12 passed, 0 failed |
+| Checkov secure Dockerfile | 65 passed, 0 failed |
+| OWASP ZAP baseline, `/secure` | 0 high, 1 medium, 2 low, 1 informational |
+| Syft SPDX SBOM, `/secure` | 8 package entries |
+
+The Docker daemon is unavailable in this workspace, so the image build,
+Trivy image scan and Checkov Dockerfile scan were validated by CI. The first
+CI runs also caught two issues that local scans could not: five optional S3
+hardening checks (documented as exceptions in `.checkov.yaml`) and a
+setuptools CVE vendored inside pip (fixed by removing pip from the runtime
+image).
 
 ## Lessons learned
 
-_Fill this in after the walkthrough: what the exploit tests made concrete, which
-scanner findings were noisy, and what you would add next._
+- The exploit tests made each flaw concrete: a forged JWT with `role=admin`
+  reached `/admin/audit`, and a pickled `eval` payload wrote a marker file.
+  Seeing the marker appear is more convincing than a scanner severity label.
+- Scanner scope matters. Semgrep's `p/ci` caught one injection pattern, while
+  pip-audit and Trivy surfaced dependency age and image contents that no
+  source-only scan would see. The Trivy finding was not in our app code at
+  all: pip 26.3 vendors setuptools 70.3.0, so removing pip from the runtime
+  image fixed it.
+- Infrastructure scanners are not one-size-fits-all. Checkov's S3 checks
+  assume replication, access logging, KMS and lifecycle policies; the demo
+  bucket is private, versioned and SSE-S3 encrypted, so those checks are
+  documented exceptions rather than silent suppressions.
+- The ZAP baseline still finds a missing `form-action`/`base-uri` CSP
+  directive, a missing Permissions-Policy and a version-revealing `Server`
+  header. Next I would add those headers and terminate TLS at a reverse proxy
+  that strips the server banner.
