@@ -12,16 +12,18 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends libzstd1 \
  && rm -rf /var/lib/apt/lists/*
 
-# Install as root, with no pip cache left in the image. Build-only packaging
-# tools from the base image are removed so the runtime image has no stale
-# setuptools/wheel metadata for Trivy to report.
+# Install as root, with no pip cache left in the image. pip and the build-only
+# packaging tools are removed afterwards: the runtime app does not need them,
+# and pip vendors a vulnerable pkg_resources/setuptools snapshot.
 COPY secure/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip \
  && pip install --no-cache-dir -r /app/requirements.txt \
  && SITE="$(python -c 'import site; print(site.getsitepackages()[0])')" \
- && rm -rf "$SITE"/setuptools "$SITE"/setuptools-*.dist-info \
+ && rm -rf "$SITE"/pip "$SITE"/pip-*.dist-info \
+           "$SITE"/setuptools "$SITE"/setuptools-*.dist-info \
            "$SITE"/pkg_resources "$SITE"/wheel "$SITE"/wheel-*.dist-info \
-           "$SITE"/jaraco "$SITE"/jaraco.*-*.dist-info
+           "$SITE"/jaraco "$SITE"/jaraco.*-*.dist-info \
+           /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.11
 
 COPY secure/app.py /app/app.py
 
