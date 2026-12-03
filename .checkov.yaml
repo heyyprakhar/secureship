@@ -1,0 +1,9 @@
+# Documented Checkov exceptions for this deliberately small demo setup.
+# The bucket is still private, versioned and encrypted at rest with SSE-S3;
+# these checks cover capabilities the demo does not need.
+skip-check:
+  - CKV_AWS_144  # cross-region replication: single-region demo bucket
+  - CKV_AWS_18   # access logging: no separate log bucket in this demo
+  - CKV_AWS_145  # KMS: SSE-S3 AES256 meets the "encryption" requirement here
+  - CKV2_AWS_61  # lifecycle: demo has no retention policy to expire
+  - CKV2_AWS_62  # event notifications: no downstream consumer in this app

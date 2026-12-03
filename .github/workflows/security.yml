@@ -175,9 +175,9 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: pip install checkov==${{ env.CHECKOV_VERSION }}
       - name: Checkov Terraform
-        run: checkov -d terraform --framework terraform --output json --output-file checkov-terraform.json
+        run: checkov -d terraform --framework terraform --config-file .checkov.yaml --output json --output-file checkov-terraform.json
       - name: Checkov secure Dockerfile
-        run: checkov -f secure/Dockerfile --framework dockerfile --output json --output-file checkov-dockerfile.json
+        run: checkov -f secure/Dockerfile --framework dockerfile --config-file .checkov.yaml --output json --output-file checkov-dockerfile.json
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
